@@ -36,13 +36,46 @@
 - **`ir_chroma_threshold`** _(optional)_: Frames below this color level count as IR. Cameras flip to IR at different chroma levels, so tune per camera (IR/monochrome ≈ 0–4, color scenes 7+; default 6).
 - **`ir_algorithm`** _(optional)_: What to do when an IR frame is detected — see [IR mode](#ir-mode). Defaults to Fixed brightness.
 - **`ir_fixed_lux`** _(optional)_: The lux reported by Fixed brightness. Defaults to 0.
-- **`roi_enabled`** _(optional)_: Defines a rectangular region within the image for focused brightness assessment.
-  - **`x`**: The x-coordinate of the top-left corner of the ROI.
-  - **`y`**: The y-coordinate of the top-left corner of the ROI.
-  - **`width`**: The width of the ROI.
-  - **`height`**: The height of the ROI.
+- **`roi_enabled`** _(optional)_: Enables a rectangular region for focused brightness assessment. See [Region of interest (ROI)](#region-of-interest-roi) for a diagram and example.
+  - **`x`**: Distance from the image's left edge, in pixels.
+  - **`y`**: Distance from the image's top edge, in pixels.
+  - **`width`**: Width of the ROI, in pixels.
+  - **`height`**: Height of the ROI, in pixels.
 
 **Note:** Each sensor must have either `entity_id` or `image_url` configured, but not both.
+
+## Region of interest (ROI)
+
+The origin **`(0, 0)` is the top-left corner** of the source snapshot received
+from your camera entity or image URL. **X increases rightward; Y increases
+downward.** Use original snapshot pixels, before resizing.
+
+```text
+(0, 0) ----------------------------------------> X
+   |        Source snapshot
+   |
+   |           (x, y) +------------------+
+   |                  |                  |
+   |                  |   Selected ROI   | height
+   |                  |                  |
+   |                  +------------------+
+   |                         width
+   v
+   Y
+```
+
+On a **1920 × 1080** snapshot, `x=960`, `y=0`, `width=960`, `height=540`
+selects the **top-right quarter**.
+
+- Blank X/Y default to `0`.
+- Blank or `0` width/height extend to the right/bottom edge.
+- Oversized rectangles are clipped; an origin outside the image falls back
+  to the whole image with a warning.
+- ROI disabled, or all four values at `0`, measures the whole image.
+
+With ROI enabled, **`effective_roi`** shows the rectangle used after a
+successful update. ROI limits brightness measurement; IR detection uses the
+full frame.
 
 ## IR mode
 

@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Add Camera Lux Sensor",
-        "description": "Create a lux sensor from a camera entity or image URL. The defaults give good results out of the box: pick the Algorithm by camera type (see the documentation) and adjust Full-scale lux if readings run high or low. A camera in IR mode measures its own infrared illuminator, not ambient light — enable IR detection and choose what to do when an IR frame is detected: measure it with a chosen curve, report a fixed value, or go offline.",
+        "description": "Create a lux sensor from a camera entity or image URL. The defaults give good results out of the box: pick the Algorithm by camera type (see the documentation) and adjust Full-scale lux if readings run high or low. A camera in IR mode measures its own infrared illuminator, not ambient light — enable IR detection and choose what to do when an IR frame is detected: measure it with a chosen curve, report a fixed value, or go offline.\n\nROI uses original snapshot pixels: (0, 0) is top-left; X increases rightward, Y downward. See the [ROI diagram and defaults](https://github.com/markfrancisonly/ha-cameralux#region-of-interest-roi).",
         "data": {
           "name": "Name",
           "source": "Source",
@@ -21,10 +21,10 @@
           "ir_fixed_lux": "IR fixed lux (used by Fixed brightness; default 0)",
           "update_interval": "Update interval (seconds)",
           "roi_enabled": "Region of Interest (ROI)",
-          "x": "ROI x",
-          "y": "ROI y",
-          "width": "ROI width",
-          "height": "ROI height"
+          "x": "ROI X — pixels from left",
+          "y": "ROI Y — pixels from top",
+          "width": "ROI width — pixels",
+          "height": "ROI height — pixels"
         }
       }
     },
@@ -40,7 +40,7 @@
     "step": {
       "init": {
         "title": "Camera Lux Options",
-        "description": "The defaults give good results out of the box: pick the Algorithm by camera type (see the documentation) and adjust Full-scale lux if readings run high or low. A camera in IR mode measures its own infrared illuminator, not ambient light — enable IR detection and choose what to do when an IR frame is detected: measure it with a chosen curve, report a fixed value, or go offline.",
+        "description": "The defaults give good results out of the box: pick the Algorithm by camera type (see the documentation) and adjust Full-scale lux if readings run high or low. A camera in IR mode measures its own infrared illuminator, not ambient light — enable IR detection and choose what to do when an IR frame is detected: measure it with a chosen curve, report a fixed value, or go offline.\n\nROI uses original snapshot pixels: (0, 0) is top-left; X increases rightward, Y downward. See the [ROI diagram and defaults](https://github.com/markfrancisonly/ha-cameralux#region-of-interest-roi).",
         "data": {
           "source": "Source",
           "entity_id": "Camera entity",
@@ -56,10 +56,10 @@
           "ir_fixed_lux": "IR fixed lux (used by Fixed brightness; default 0)",
           "update_interval": "Update interval (seconds)",
           "roi_enabled": "Region of Interest (ROI)",
-          "x": "ROI x",
-          "y": "ROI y",
-          "width": "ROI width",
-          "height": "ROI height"
+          "x": "ROI X — pixels from left",
+          "y": "ROI Y — pixels from top",
+          "width": "ROI width — pixels",
+          "height": "ROI height — pixels"
         }
       }
     },
