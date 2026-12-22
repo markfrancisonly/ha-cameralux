@@ -61,7 +61,7 @@ from custom_components.cameralux.const import (  # noqa: E402
 )
 from custom_components.cameralux.sensor import (  # noqa: E402
     CameraLuxSensor,
-    _redact_url,
+    _error_text,
     async_setup_entry,
 )
 
@@ -398,21 +398,97 @@ def test_sensor_unavailable_until_a_lux_value_exists():
     assert sensor.available is True and sensor.native_value == 12.5
 
 
-# --- credential redaction -------------------------------------------------
+# --- passwords stay out of the log, except at debug level -----------------
+
+
+def _logged(caplog, *, debug):
+    """The text logged at debug level, or the text logged above it."""
+    return "\n".join(
+        caplog.handler.format(r)
+        for r in caplog.records
+        if (r.levelno == logging.DEBUG) == debug
+    )
 
 
 @pytest.mark.parametrize(
-    ("url", "expected"),
+    "url",
     [
-        ("http://user:pass@cam/snap.jpg", "http://***@cam/snap.jpg"),
-        ("https://cam.local/snap.jpg", "https://cam.local/snap.jpg"),
-        # an '@' in the query must NOT be mistaken for credentials
-        ("http://cam/snap?token=a@b", "http://cam/snap?token=a@b"),
-        (None, None),
+        "http://bob:hunter2@cam:8080/snap.jpg",
+        "http://cam:8080/snap?user=bob&password=hunter2",
+        "http:\n//bob:hunter2@cam:8080/snap.jpg",
     ],
 )
-def test_redact_url_strips_credentials(url, expected):
-    assert _redact_url(url) == expected
+@pytest.mark.parametrize(
+    "failure",
+    [
+        503,
+        # aiohttp quotes a bad redirect target in the exception text
+        aiohttp.InvalidURL("http://bob:hunter2@other:65555/x"),
+    ],
+)
+def test_log_names_the_camera_but_never_the_rest_of_its_url(
+    monkeypatch, caplog, url, failure
+):
+    caplog.set_level(logging.DEBUG)
+    sensor = make_sensor(**{CONF_ENTITY_ID: None, CONF_IMAGE_URL: url})
+    answers = _url_rig(monkeypatch, sensor)
+    answers[:] = [200, failure]
+    asyncio.run(sensor.async_update())
+    asyncio.run(sensor.async_update())
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1 and "http://cam:8080" in errors[0]
+    assert "hunter2" not in _logged(caplog, debug=False)
+    assert url in _logged(caplog, debug=True)
+
+
+@pytest.mark.parametrize(
+    ("text", "logged"),
+    [
+        ("Unable to get image", "ValueError: Unable to get image"),
+        (
+            "Cannot connect to host cam:80 ssl:default [Connection refused]",
+            "ValueError: Cannot connect to host cam:80 ssl:default [Connection refused]",
+        ),
+        ("", "ValueError"),
+        ("http://bob:hunter2@cam/a - bad redirect", "ValueError"),
+        ("Not allowed: /?cmd=shot&password=hunter2", "ValueError: Not allowed:"),
+        ("netloc 'bob:hunter2@cam' is invalid", "ValueError: netloc"),
+        (
+            "400, message='Too many headers', url='http://cam/?pw=hunter2'",
+            "ValueError: 400, 'Too many headers',",
+        ),
+        # aiohttp quotes the headers received before a connection closed
+        ("<Response(code=200, headers={'Set-Cookie': 'session=x'})>", "ValueError"),
+        (
+            "Bad reply: 'Set-Cookie': 'session=x'",
+            "ValueError: Bad reply: 'Set-Cookie':",
+        ),
+        ("Cannot decode:\n  bad gzip data", "ValueError: Cannot decode: bad gzip data"),
+        ("x" * 5000, f"ValueError: {'x' * 200}"),
+    ],
+)
+def test_error_text_is_one_short_line_without_private_details(text, logged):
+    assert _error_text(ValueError(text)) == logged
+
+
+@pytest.mark.parametrize("error", [HomeAssistantError, ValueError])
+@pytest.mark.parametrize("source", [SOURCE_CAMERA, SOURCE_URL])
+def test_only_debug_quotes_the_address_in_an_error(monkeypatch, caplog, source, error):
+    """Camera integrations and URL parsers quote the failing address in their errors."""
+    caplog.set_level(logging.DEBUG)
+    if source == SOURCE_CAMERA:
+        sensor = make_sensor()
+        answers = _camera_rig(monkeypatch, sensor)
+    else:
+        sensor = make_sensor(**{CONF_ENTITY_ID: None, CONF_IMAGE_URL: "http://cam/a"})
+        answers = _url_rig(monkeypatch, sensor)
+    answers[:] = [error("http://cam/?password=hunter2")] * 2
+    asyncio.run(sensor.async_update())
+    assert "hunter2" not in _logged(caplog, debug=False)
+    caplog.clear()
+    asyncio.run(sensor.async_update())  # still failing: debug level only, in full
+    assert not _logged(caplog, debug=False)
+    assert "http://cam/?password=hunter2" in _logged(caplog, debug=True)
 
 
 @pytest.mark.parametrize("url", BAD_URLS)
@@ -445,8 +521,14 @@ def test_snapshot_is_refused_when_the_camera_is_not_live(cam_state):
 
 
 class _Response:
-    def __init__(self, status):
+    def __init__(self, status, body=None):
         self.status = status
+        self.body = _jpeg((80, 80, 80)) if body is None else body
+
+    def raise_for_status(self):
+        if self.status >= 400:
+            request = SimpleNamespace(real_url="http://cam/?password=hunter2")
+            raise aiohttp.ClientResponseError(request, (), status=self.status)
 
     async def __aenter__(self):
         if isinstance(self.status, Exception):
@@ -457,26 +539,41 @@ class _Response:
         return False
 
     async def read(self):
-        return _jpeg((80, 80, 80))
+        return self.body
+
+
+def _url_rig(monkeypatch, sensor):
+    """Answer the sensor's URL fetches from the returned list."""
+    answers = []
+
+    def get(*_args, **_kwargs):
+        answer = answers.pop(0)
+        return _Response(200, answer) if answer == b"" else _Response(answer)
+
+    _rig(monkeypatch, sensor, [])
+    monkeypatch.setattr(
+        sensor_mod, "async_get_clientsession", lambda _hass: SimpleNamespace(get=get)
+    )
+    return answers
 
 
 @pytest.mark.parametrize(
-    "failure", [aiohttp.ClientError("refused"), asyncio.TimeoutError(), 503]
+    "failure", [aiohttp.ClientError("refused"), asyncio.TimeoutError(), 503, b""]
 )
 def test_url_outage_logs_one_error_then_the_recovery(monkeypatch, caplog, failure):
     sensor = make_sensor(**{CONF_ENTITY_ID: None, CONF_IMAGE_URL: "http://cam/a.jpg"})
-    _rig(monkeypatch, sensor, [])
-    answers = []
-    monkeypatch.setattr(
-        sensor_mod,
-        "async_get_clientsession",
-        lambda _hass: SimpleNamespace(get=lambda *_a, **_k: _Response(answers.pop(0))),
-    )
-    _check_outage_log(sensor, answers, failure, 200, caplog)
+    _check_outage_log(sensor, _url_rig(monkeypatch, sensor), failure, 200, caplog)
 
 
-def test_camera_outage_logs_one_error_then_the_recovery(monkeypatch, caplog):
+@pytest.mark.parametrize("failure", [HomeAssistantError("Unable to get image"), b""])
+def test_camera_outage_logs_one_error_then_the_recovery(monkeypatch, caplog, failure):
     sensor = make_sensor()
+    answers = _camera_rig(monkeypatch, sensor)
+    _check_outage_log(sensor, answers, failure, _jpeg((80, 80, 80)), caplog)
+
+
+def _camera_rig(monkeypatch, sensor):
+    """Answer the sensor's camera snapshots from the returned list."""
     snapshot = sensor.async_get_camera_snapshot
     _rig(monkeypatch, sensor, [])
     monkeypatch.setattr(sensor, "async_get_camera_snapshot", snapshot)
@@ -490,8 +587,7 @@ def test_camera_outage_logs_one_error_then_the_recovery(monkeypatch, caplog):
         return SimpleNamespace(content=answer)
 
     monkeypatch.setattr(sensor_mod, "async_get_image", get_image)
-    failure = HomeAssistantError("Unable to get image")
-    _check_outage_log(sensor, answers, failure, _jpeg((80, 80, 80)), caplog)
+    return answers
 
 
 def test_undecodable_images_log_one_error_then_the_recovery(monkeypatch, caplog):
@@ -502,19 +598,26 @@ def test_undecodable_images_log_one_error_then_the_recovery(monkeypatch, caplog)
 
 
 def _check_outage_log(sensor, answers, failure, good, caplog):
-    """Good, three failures, two good, one failure: two outages, one recovery."""
+    """Each outage logs an error on its first poll and its end on the next good one."""
     caplog.set_level(logging.INFO)
-    caplog.clear()
-    answers[:] = [good, failure, failure, failure, good, good, failure]
-    readings = []
-    while answers:
+    error, info = [logging.ERROR], [logging.INFO]
+    for answer, logged in (
+        (good, []),
+        (failure, error),
+        (failure, []),
+        (failure, []),
+        (good, info),
+        (good, []),
+        (failure, error),
+    ):
+        caplog.clear()
+        answers[:] = [answer]
         asyncio.run(sensor.async_update())
-        readings.append(sensor.lux is not None)
-    assert readings == [True, False, False, False, True, True, False]
-    levels = [r.levelno for r in caplog.records if r.name == sensor_mod.__name__]
-    assert levels == [logging.ERROR, logging.INFO, logging.ERROR]
-    # A bare timeout has no text of its own; the line must still say what failed.
-    assert not caplog.records[0].getMessage().rstrip().endswith(":")
+        assert (sensor.lux is not None) == (answer is good)
+        lines = [r for r in caplog.records if r.name == sensor_mod.__name__]
+        assert [r.levelno for r in lines] == logged
+        # A bare timeout has no text of its own; the line must still say what failed.
+        assert not any(r.getMessage().rstrip().endswith(":") for r in lines)
 
 
 # --- setup ----------------------------------------------------------------

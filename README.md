@@ -45,6 +45,8 @@
 
 **Note:** Each sensor must have either `entity_id` or `image_url` configured, but not both.
 
+**Debug logging** shows every failed update with the full error and its source: the camera entity, or the complete image URL. The URL or the error can include a camera password, so check a debug log before you share it. The normal log never shows the complete URL.
+
 ## Region of interest (ROI)
 
 The origin **`(0, 0)` is the top-left corner** of the source snapshot received

@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timedelta
+from itertools import takewhile
 from typing import Any
 
 import aiohttp
@@ -29,6 +30,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_time_interval
+from yarl import URL
 
 from .const import (
     ALGORITHM_PROFILES,
@@ -83,29 +85,19 @@ _LOGGER = logging.getLogger(__name__)
 FROZEN_VERIFY_DELAY_SECONDS = 1.0
 
 
-def _redact_url(url: str | None) -> str | None:
-    """Strip any user:password@ credentials before a URL reaches the log.
+PRIVATE_CHARACTERS = frozenset("/@?=")
+MAX_ERROR_TEXT = 200
 
-    Users paste logs into bug reports; a snapshot URL may embed basic-auth
-    userinfo. Only the authority is inspected, so an '@' in the path or query
-    string is left untouched; the rest of the URL is kept for diagnosis.
+
+def _error_text(error: Exception) -> str:
+    """The error in one short line, up to the first address or name=value it quotes.
+
+    Those may hold a password. The debug log has the whole error.
     """
-    if not url or "@" not in url:
-        return url
-    scheme, sep, rest = url.partition("://")
-    if not sep:
-        return url
-    # userinfo lives in the authority, which ends at the first / ? or #
-    authority_len = len(rest)
-    for delim in ("/", "?", "#"):
-        i = rest.find(delim)
-        if i != -1:
-            authority_len = min(authority_len, i)
-    authority, tail = rest[:authority_len], rest[authority_len:]
-    if "@" not in authority:
-        return url
-    _, _, host = authority.rpartition("@")
-    return f"{scheme}://***@{host}{tail}"
+    message = str(error).replace("message=", "")  # aiohttp's label for the reason
+    words = takewhile(PRIVATE_CHARACTERS.isdisjoint, message.split())
+    text = " ".join(words)[:MAX_ERROR_TEXT]
+    return f"{type(error).__name__}: {text}" if text else type(error).__name__
 
 
 def _bounds_text(below: float | None, above: float | None) -> str:
@@ -233,7 +225,7 @@ class CameraLuxSensor(SensorEntity):
         )
 
         if self.image_url and not is_image_url(self.image_url):
-            # Not quoted: a malformed address cannot be redacted reliably.
+            # Not quoted: it may hold a password.
             _LOGGER.error(
                 "CameraLux '%s' has an image URL that is not a complete http(s) "
                 "address; sensor will stay unavailable until it is corrected in "
@@ -247,6 +239,12 @@ class CameraLuxSensor(SensorEntity):
                 "sensor will stay unavailable.",
                 name,
             )
+
+        # What the log calls the source. For a URL only scheme, host and port:
+        # the user part, path or query may hold a password.
+        self._source_name = self.camera_entity_id or (
+            str(URL(self.image_url).origin()) if self.image_url else None
+        )
 
         if not self.ir_enabled:
             ir_desc = "detect off"
@@ -262,7 +260,7 @@ class CameraLuxSensor(SensorEntity):
             self.algorithm,
             self.full_scale_lux,
             self._curve_description(),
-            self.camera_entity_id or _redact_url(self.image_url),
+            self._source_name,
             "enabled" if self.roi_enabled else "disabled",
             ir_desc,
         )
@@ -403,11 +401,6 @@ class CameraLuxSensor(SensorEntity):
         else:
             await start_polling()
 
-    def _log_failure(self, message: str, *args: Any) -> None:
-        """Log an outage as an error once; repeats are debug until it clears."""
-        _LOGGER.log(logging.DEBUG if self._failing else logging.ERROR, message, *args)
-        self._failing = True
-
     async def async_update(self, _: datetime | None = None) -> None:
         """Fetch an image, measure it (in the executor), and update lux."""
         if self.hass.state is not CoreState.running:
@@ -437,9 +430,7 @@ class CameraLuxSensor(SensorEntity):
                     _LOGGER.debug(
                         "'%s' became unavailable: no image from %s",
                         self._attr_name,
-                        self.camera_entity_id
-                        or _redact_url(self.image_url)
-                        or "no source",
+                        self._source_name,
                     )
                 self.lux = None
                 return
@@ -550,10 +541,21 @@ class CameraLuxSensor(SensorEntity):
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001
-            if was_available:
-                _LOGGER.debug("'%s' became unavailable: update failed", self._attr_name)
             self.lux = None
-            self._log_failure("Error updating CameraLux '%s': %s", self._attr_name, e)
+            if not self._failing:
+                self._failing = True
+                _LOGGER.error(
+                    "'%s' cannot read %s: %s",
+                    self._attr_name,
+                    self._source_name,
+                    _error_text(e),
+                )
+            _LOGGER.debug(
+                "'%s' failed to read %s",
+                self._attr_name,
+                self.camera_entity_id or self.image_url,
+                exc_info=True,
+            )
         finally:
             self.is_updating = False
             self.async_write_ha_state()
@@ -613,34 +615,19 @@ class CameraLuxSensor(SensorEntity):
                 camera_state.state if camera_state else "missing",
             )
             return None
-        try:
-            snapshot = await async_get_image(self.hass, entity_id)
-        except HomeAssistantError as e:
-            self._log_failure("Error retrieving image from camera %s: %s", entity_id, e)
-            return None
-        return snapshot.content or None
+        snapshot = await async_get_image(self.hass, entity_id)
+        if not snapshot.content:
+            raise HomeAssistantError("empty image")
+        return snapshot.content
 
-    async def async_fetch_image_from_url(self, url: str) -> bytes | None:
+    async def async_fetch_image_from_url(self, url: str) -> bytes:
         """Fetch an image from a URL using HA's shared aiohttp session."""
         session = async_get_clientsession(self.hass)
-        try:
-            async with session.get(
-                url, timeout=aiohttp.ClientTimeout(total=15)
-            ) as response:
-                if response.status != 200:
-                    self._log_failure(
-                        "Failed to fetch %s image from URL '%s': HTTP %d",
-                        self._attr_name,
-                        _redact_url(url),
-                        response.status,
-                    )
-                    return None
-                return await response.read()
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            self._log_failure(
-                "Error fetching %s image from URL '%s': %s",
-                self._attr_name,
-                _redact_url(url),
-                str(e) or type(e).__name__,
-            )
-            return None
+        async with session.get(
+            url, timeout=aiohttp.ClientTimeout(total=15)
+        ) as response:
+            response.raise_for_status()
+            image = await response.read()
+        if not image:
+            raise HomeAssistantError("empty image")
+        return image
