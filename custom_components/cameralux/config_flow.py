@@ -95,8 +95,7 @@ STEP_SCHEMA = vol.Schema(
             {"entity": {"domain": "camera"}}
         ),
         vol.Optional(CONF_IMAGE_URL): selector.selector({"text": {}}),
-        # Named algorithm chooses the (statistic, exponent) pair for color
-        # frames; the numeric exponent below applies only to "custom".
+        # Named algorithm chooses the (statistic, exponent) pair for color frames.
         vol.Required(CONF_ALGORITHM, default=DEFAULT_ALGORITHM): selector.selector(
             {
                 "select": {

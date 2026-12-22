@@ -35,7 +35,7 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 # BILINEAR is statistically equivalent to LANCZOS for mean-based metrics and
-# ~20 ms cheaper per update (manifest requires Pillow>=10, so Resampling exists).
+# ~20 ms cheaper per update.
 RESAMPLE = Image.Resampling.BILINEAR
 
 # Image modes that carry no usable color information: chroma is 0 by definition.

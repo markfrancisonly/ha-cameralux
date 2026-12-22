@@ -36,6 +36,7 @@
 - **`ir_chroma_threshold`** _(optional)_: Frames below this color level count as IR. Cameras flip to IR at different chroma levels, so tune per camera (IR/monochrome ≈ 0–4, color scenes 7+; default 6).
 - **`ir_algorithm`** _(optional)_: What to do when an IR frame is detected — see [IR mode](#ir-mode). Defaults to Fixed brightness.
 - **`ir_fixed_lux`** _(optional)_: The lux reported by Fixed brightness. Defaults to 0.
+- **`frozen_detection`** _(optional)_: Fetch each frame twice and go unavailable when both are identical, because the feed is stuck. Off by default — leave off for image sources that don't change between updates.
 - **`roi_enabled`** _(optional)_: Enables a rectangular region for focused brightness assessment. See [Region of interest (ROI)](#region-of-interest-roi) for a diagram and example.
   - **`x`**: Distance from the image's left edge, in pixels.
   - **`y`**: Distance from the image's top edge, in pixels.
