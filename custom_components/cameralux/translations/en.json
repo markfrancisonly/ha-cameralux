@@ -30,7 +30,8 @@
     },
     "error": {
       "required": "This field is required.",
-      "invalid_input": "Invalid value entered."
+      "invalid_input": "Invalid value entered.",
+      "invalid_url": "Enter a complete web address, starting with http or https."
     },
     "abort": {
       "already_configured": "This Camera Lux sensor is already configured."
@@ -65,7 +66,8 @@
     },
     "error": {
       "required": "This field is required.",
-      "invalid_input": "Invalid value entered."
+      "invalid_input": "Invalid value entered.",
+      "invalid_url": "Enter a complete web address, starting with http or https."
     }
   }
 }

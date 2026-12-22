@@ -60,6 +60,8 @@ from .const import (
     IR_ALGORITHM_FIXED,
     IR_ALGORITHM_UNAVAILABLE,
     MAX_PIXELS,
+    MAX_UPDATE_INTERVAL,
+    MIN_UPDATE_INTERVAL,
     SOURCE_CAMERA,
     SOURCE_URL,
     SUGGESTED_DISPLAY_PRECISION,
@@ -68,6 +70,7 @@ from .helpers import (
     coerce_float,
     float_if_value,
     get_bounded_int,
+    is_image_url,
     process_image,
 )
 
@@ -200,8 +203,8 @@ class CameraLuxSensor(SensorEntity):
         self.update_interval = get_bounded_int(
             config.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL),
             DEFAULT_UPDATE_INTERVAL,
-            5,
-            3600,
+            MIN_UPDATE_INTERVAL,
+            MAX_UPDATE_INTERVAL,
         )
         self.unavailable_below = float_if_value(config.get(CONF_UNAVAILABLE_BELOW))
         self.unavailable_above = float_if_value(config.get(CONF_UNAVAILABLE_ABOVE))
@@ -230,7 +233,16 @@ class CameraLuxSensor(SensorEntity):
             DEFAULT_IR_CHROMA_THRESHOLD,
         )
 
-        if not self.camera_entity_id and not self.image_url:
+        if self.image_url and not is_image_url(self.image_url):
+            # Not quoted: a malformed address cannot be redacted reliably.
+            _LOGGER.error(
+                "CameraLux '%s' has an image URL that is not a complete http(s) "
+                "address; sensor will stay unavailable until it is corrected in "
+                "Options.",
+                name,
+            )
+            self.image_url = None
+        elif not self.camera_entity_id and not self.image_url:
             _LOGGER.error(
                 "CameraLux '%s' has neither camera entity nor image URL configured; "
                 "sensor will stay unavailable.",

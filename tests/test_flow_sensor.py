@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +17,8 @@ from unittest.mock import MagicMock
 import pytest
 
 pytest.importorskip("homeassistant", reason="config_flow/sensor import Home Assistant")
+
+import voluptuous as vol  # noqa: E402
 
 from custom_components.cameralux import sensor as sensor_mod  # noqa: E402
 from custom_components.cameralux.config_flow import (  # noqa: E402
@@ -33,6 +36,7 @@ from custom_components.cameralux.const import (  # noqa: E402
     CONF_BRIGHTNESS_ROI,
     CONF_ENTITY_ID,
     CONF_FULL_SCALE_LUX,
+    CONF_IMAGE_URL,
     CONF_IR_ALGORITHM,
     CONF_IR_CHROMA_THRESHOLD,
     CONF_IR_ENABLED,
@@ -41,6 +45,7 @@ from custom_components.cameralux.const import (  # noqa: E402
     CONF_SOURCE,
     CONF_UNAVAILABLE_ABOVE,
     CONF_UNAVAILABLE_BELOW,
+    CONF_UPDATE_INTERVAL,
     CONFIG_ENTRY_VERSION,
     DEFAULT_ALGORITHM,
     DEFAULT_FULL_SCALE_LUX,
@@ -50,6 +55,7 @@ from custom_components.cameralux.const import (  # noqa: E402
     IR_ALGORITHM_FIXED,
     IR_ALGORITHM_UNAVAILABLE,
     SOURCE_CAMERA,
+    SOURCE_URL,
 )
 from custom_components.cameralux.sensor import (  # noqa: E402
     CameraLuxSensor,
@@ -114,6 +120,44 @@ def test_contradictory_bounds_are_rejected():
     )
 
 
+def test_update_interval_limit_is_the_one_the_sensor_applies():
+    """The form must refuse an interval the sensor would silently shorten."""
+    longest = STEP_SCHEMA({**BASE, CONF_UPDATE_INTERVAL: 3600})[CONF_UPDATE_INTERVAL]
+    assert make_sensor(**{CONF_UPDATE_INTERVAL: longest}).update_interval == 3600
+    with pytest.raises(vol.Invalid):
+        STEP_SCHEMA({**BASE, CONF_UPDATE_INTERVAL: 3601})
+
+
+def test_options_show_the_interval_actually_in_force():
+    """An entry saved before the form had a limit opens with a savable value."""
+    assert _suggested_from({CONF_UPDATE_INTERVAL: 7200})[CONF_UPDATE_INTERVAL] == 3600
+
+
+BAD_URLS = [
+    "not a url",
+    "cam/snap.jpg",
+    "rtsp://bob:hunter2@cam/live",
+    "http://bob:hunter2@/snap.jpg",
+    "http://bob:hunter2@cam:99999/snap.jpg",
+    "http://bob:hunt/er2@cam/snap.jpg",
+]
+
+
+@pytest.mark.parametrize("url", BAD_URLS)
+def test_unusable_image_url_is_refused(url):
+    _, errors = parse(**{CONF_SOURCE: SOURCE_URL, CONF_IMAGE_URL: url})
+    assert errors == {CONF_IMAGE_URL: "invalid_url"}
+
+
+@pytest.mark.parametrize(
+    "url", ["http://cam/snap.jpg", "https://bob:pw@[::1]:8443/a b.jpg?x=a@b"]
+)
+def test_usable_image_url_is_stored_as_entered(url):
+    data, errors = parse(**{CONF_SOURCE: SOURCE_URL, CONF_IMAGE_URL: url})
+    assert not errors
+    assert data[CONF_IMAGE_URL] == url
+
+
 def test_form_text_has_no_urls_and_every_placeholder_is_supplied():
     """hassfest rejects URLs in translations; links arrive as placeholders."""
     text = json.loads(
@@ -131,6 +175,7 @@ def test_form_text_has_no_urls_and_every_placeholder_is_supplied():
         (options.async_step_init(), "init", text["options"]),
     ):
         assert "://" not in json.dumps(strings)
+        assert "invalid_url" in strings["error"]
         needed = set(re.findall(r"{(\w+)}", strings["step"][step]["description"]))
         assert needed == set(asyncio.run(flow)["description_placeholders"])
 
@@ -353,6 +398,15 @@ def test_sensor_unavailable_until_a_lux_value_exists():
 )
 def test_redact_url_strips_credentials(url, expected):
     assert _redact_url(url) == expected
+
+
+@pytest.mark.parametrize("url", BAD_URLS)
+def test_unusable_stored_url_is_reported_once_without_its_password(url, caplog):
+    """Entries saved before the form checked URLs may still hold one."""
+    sensor = make_sensor(**{CONF_ENTITY_ID: None, CONF_IMAGE_URL: url})
+    assert sensor.image_url is None  # never fetched, so never logged again
+    assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == 1
+    assert "hunt" not in caplog.text
 
 
 # --- stale-camera gate ------------------------------------------------------

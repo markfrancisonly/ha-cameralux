@@ -46,13 +46,21 @@ from .const import (
     IR_ALGORITHM_FIXED,
     IR_ALGORITHM_UNAVAILABLE,
     MAX_CHROMA_THRESHOLD,
+    MAX_UPDATE_INTERVAL,
     MIN_CHROMA_THRESHOLD,
     MIN_FULL_SCALE_LUX,
     MIN_LUX_BOUND,
+    MIN_UPDATE_INTERVAL,
     SOURCE_CAMERA,
     SOURCE_URL,
 )
-from .helpers import build_unique_id, float_if_value, int_if_value
+from .helpers import (
+    build_unique_id,
+    float_if_value,
+    get_bounded_int,
+    int_if_value,
+    is_image_url,
+)
 
 _LOGGER = logging.getLogger(__name__)
 UI_ROI_ENABLED = "roi_enabled"  # UI-only toggle name
@@ -172,7 +180,16 @@ STEP_SCHEMA = vol.Schema(
         ): selector.selector({"boolean": {}}),
         vol.Required(
             CONF_UPDATE_INTERVAL, default=DEFAULT_UPDATE_INTERVAL
-        ): selector.selector({"number": {"min": 5, "step": 1, "mode": "box"}}),
+        ): selector.selector(
+            {
+                "number": {
+                    "min": MIN_UPDATE_INTERVAL,
+                    "max": MAX_UPDATE_INTERVAL,
+                    "step": 1,
+                    "mode": "box",
+                }
+            }
+        ),
     }
 )
 
@@ -250,6 +267,8 @@ def _parse_step(user_input: dict) -> tuple[dict, dict[str, str]]:
         errors[CONF_ENTITY_ID] = "required"
     if source == SOURCE_URL and not image_url:
         errors[CONF_IMAGE_URL] = "required"
+    elif source == SOURCE_URL and not is_image_url(image_url):
+        errors[CONF_IMAGE_URL] = "invalid_url"
 
     roi = {CONF_ROI_ENABLED: bool(user_input.get(UI_ROI_ENABLED, False))}
     for key in (CONF_X, CONF_Y, CONF_WIDTH, CONF_HEIGHT):
@@ -342,6 +361,13 @@ def _suggested_from(data: dict) -> dict:
     for key in (CONF_X, CONF_Y, CONF_WIDTH, CONF_HEIGHT):
         if roi.get(key) is not None:
             suggested[key] = roi[key]
+    if CONF_UPDATE_INTERVAL in suggested:
+        suggested[CONF_UPDATE_INTERVAL] = get_bounded_int(
+            suggested[CONF_UPDATE_INTERVAL],
+            DEFAULT_UPDATE_INTERVAL,
+            MIN_UPDATE_INTERVAL,
+            MAX_UPDATE_INTERVAL,
+        )
 
     # Do not surface stored values outside the current public vocabulary.
     # Saving Options replaces them with an explicit current choice.

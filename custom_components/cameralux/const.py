@@ -83,6 +83,8 @@ MIN_LUX_BOUND = 0.0
 # (avg_lin ~0.04-0.09 -> perceived ~0.2-0.3 at exponent 0.5) to ~200-300 real lux.
 DEFAULT_FULL_SCALE_LUX = 1000
 DEFAULT_UPDATE_INTERVAL = 30  # seconds
+MIN_UPDATE_INTERVAL = 5
+MAX_UPDATE_INTERVAL = 3600
 # Stevens'-law brightness exponent: perceived = statistic(luminance) ** exponent.
 # 0.5 approximates human brightness perception for extended scenes;
 # 1.0 is physically-linear lux (best for fixed-exposure / no-IR cameras, whose

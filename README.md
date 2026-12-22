@@ -26,10 +26,10 @@
 ## Configuration Options via UI
 
 - **`entity_id`**: The camera entity from which to fetch images.
-- **`image_url`** _(optional)_: Direct HTTP URL pointing to an image file (e.g., JPEG, PNG).
+- **`image_url`** _(optional)_: Complete `http://` or `https://` URL pointing to an image file (e.g., JPEG, PNG).
 - **`full_scale_lux`** _(optional)_: The lux reported for a pure white image. Because the measured luminance is normalized to `[0, 1]`, this is simultaneously the calibration knob and the sensor's maximum reading — published as the `max_lux` attribute. Defaults to 1000.
 - **`algorithm`** _(optional)_: How measured brightness becomes lux — see [Choosing an algorithm](#choosing-an-algorithm). Defaults to Human brightness.
-- **`update_interval`** _(optional)_: Seconds between updates. Default is 30 seconds.
+- **`update_interval`** _(optional)_: Seconds between updates, from 5 to 3600. Default is 30 seconds.
 - **`unavailable_below`** _(optional)_: If the calculated lux is below this value, the sensor is marked unavailable until it rises.
 - **`unavailable_above`** _(optional)_: If the calculated lux is above this value, the sensor is marked unavailable until it falls.
 - **`ir_enabled`** _(optional)_: Enable IR detection. Off by default — leave off for cameras with no IR mode (tablets, wall panels, fixed-exposure).
