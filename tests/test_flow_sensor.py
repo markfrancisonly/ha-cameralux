@@ -142,6 +142,7 @@ BAD_URLS = [
     "http://bob:hunter2@/snap.jpg",
     "http://bob:hunter2@cam:99999/snap.jpg",
     "http://bob:hunt/er2@cam/snap.jpg",
+    "http://bob:hunter2@xn--a.cam/snap.jpg",  # host cannot be decoded
 ]
 
 

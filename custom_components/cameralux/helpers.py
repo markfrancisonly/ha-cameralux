@@ -60,9 +60,9 @@ def is_image_url(url: str) -> bool:
     """True when url is a complete http(s) address, by the fetching client's parser."""
     try:
         parsed = URL(url)
-    except ValueError:
+        return parsed.scheme in ("http", "https") and bool(parsed.host)
+    except ValueError:  # malformed, or a host name that cannot be decoded
         return False
-    return parsed.scheme in ("http", "https") and bool(parsed.host)
 
 
 def int_if_value(value) -> int | None:
