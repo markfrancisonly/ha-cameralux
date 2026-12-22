@@ -135,6 +135,18 @@ def test_options_show_the_interval_actually_in_force():
     assert _suggested_from({CONF_UPDATE_INTERVAL: 7200})[CONF_UPDATE_INTERVAL] == 3600
 
 
+@pytest.mark.parametrize(
+    ("stored", "shown"),
+    [
+        ({CONF_IMAGE_URL: "http://cam/a.jpg"}, SOURCE_URL),
+        ({CONF_ENTITY_ID: "camera.x", CONF_IMAGE_URL: None}, SOURCE_CAMERA),
+    ],
+)
+def test_options_open_on_the_source_in_use(stored, shown):
+    """The first 1.x releases stored no source; the sensor infers it, so must Options."""
+    assert _suggested_from(stored)[CONF_SOURCE] == shown
+
+
 BAD_URLS = [
     "not a url",
     "cam/snap.jpg",

@@ -44,7 +44,6 @@ from .const import (
     CONF_IR_ENABLED,
     CONF_IR_FIXED_LUX,
     CONF_ROI_ENABLED,
-    CONF_SOURCE,
     CONF_UNAVAILABLE_ABOVE,
     CONF_UNAVAILABLE_BELOW,
     CONF_UPDATE_INTERVAL,
@@ -72,6 +71,7 @@ from .helpers import (
     get_bounded_int,
     is_image_url,
     process_image,
+    source_in_use,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -121,9 +121,7 @@ async def async_setup_entry(
     """Create entities from a UI config entry and its options."""
     data = {**entry.data, **entry.options}
 
-    source = data.get(CONF_SOURCE)
-    if source not in (SOURCE_CAMERA, SOURCE_URL):
-        source = SOURCE_CAMERA if data.get(CONF_ENTITY_ID) else SOURCE_URL
+    source = source_in_use(data)
 
     cfg = dict(data)
     cfg[CONF_ENTITY_ID] = data.get(CONF_ENTITY_ID) if source == SOURCE_CAMERA else None

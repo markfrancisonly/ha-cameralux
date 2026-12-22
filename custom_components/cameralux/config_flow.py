@@ -60,6 +60,7 @@ from .helpers import (
     get_bounded_int,
     int_if_value,
     is_image_url,
+    source_in_use,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -356,6 +357,7 @@ def _suggested_from(data: dict) -> dict:
     roi = data.get(CONF_BRIGHTNESS_ROI) or {}
     suggested = {k: v for k, v in data.items() if v is not None}
     suggested.pop(CONF_BRIGHTNESS_ROI, None)
+    suggested[CONF_SOURCE] = source_in_use(data)
     suggested[UI_ROI_ENABLED] = bool(roi.get(CONF_ROI_ENABLED, False))
     for key in (CONF_X, CONF_Y, CONF_WIDTH, CONF_HEIGHT):
         if roi.get(key) is not None:

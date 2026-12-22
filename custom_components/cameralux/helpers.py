@@ -17,19 +17,24 @@ import hashlib
 import io
 import logging
 import math
-from typing import Dict, Optional, Tuple
+from collections.abc import Mapping
+from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 from PIL import Image
 from yarl import URL
 
 from .const import (
+    CONF_ENTITY_ID,
     CONF_HEIGHT,
+    CONF_SOURCE,
     CONF_WIDTH,
     CONF_X,
     CONF_Y,
     IR_GRAY_FRACTION_MIN,
     IR_TRIM_TOP_FRACTION,
+    SOURCE_CAMERA,
+    SOURCE_URL,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -63,6 +68,14 @@ def is_image_url(url: str) -> bool:
         return parsed.scheme in ("http", "https") and bool(parsed.host)
     except ValueError:  # malformed, or a host name that cannot be decoded
         return False
+
+
+def source_in_use(data: Mapping[str, Any]) -> str:
+    """The stored source, or the one implied by the first 1.x entries, which had none."""
+    source = data.get(CONF_SOURCE)
+    if source in (SOURCE_CAMERA, SOURCE_URL):
+        return source
+    return SOURCE_CAMERA if data.get(CONF_ENTITY_ID) else SOURCE_URL
 
 
 def int_if_value(value) -> int | None:
