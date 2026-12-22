@@ -18,7 +18,9 @@ import pytest
 
 pytest.importorskip("homeassistant", reason="config_flow/sensor import Home Assistant")
 
+import aiohttp  # noqa: E402
 import voluptuous as vol  # noqa: E402
+from homeassistant.exceptions import HomeAssistantError  # noqa: E402
 
 from custom_components.cameralux import sensor as sensor_mod  # noqa: E402
 from custom_components.cameralux.config_flow import (  # noqa: E402
@@ -424,6 +426,82 @@ def test_snapshot_is_refused_when_the_camera_is_not_live(cam_state):
     sensor = make_sensor()
     sensor.hass = _hass_with_camera_state(cam_state)
     assert asyncio.run(sensor.async_get_camera_snapshot("camera.x")) is None
+
+
+# --- an outage is logged once ----------------------------------------------
+
+
+class _Response:
+    def __init__(self, status):
+        self.status = status
+
+    async def __aenter__(self):
+        if isinstance(self.status, Exception):
+            raise self.status
+        return self
+
+    async def __aexit__(self, *_):
+        return False
+
+    async def read(self):
+        return _jpeg((80, 80, 80))
+
+
+@pytest.mark.parametrize(
+    "failure", [aiohttp.ClientError("refused"), asyncio.TimeoutError(), 503]
+)
+def test_url_outage_logs_one_error_then_the_recovery(monkeypatch, caplog, failure):
+    sensor = make_sensor(**{CONF_ENTITY_ID: None, CONF_IMAGE_URL: "http://cam/a.jpg"})
+    _rig(monkeypatch, sensor, [])
+    answers = []
+    monkeypatch.setattr(
+        sensor_mod,
+        "async_get_clientsession",
+        lambda _hass: SimpleNamespace(get=lambda *_a, **_k: _Response(answers.pop(0))),
+    )
+    _check_outage_log(sensor, answers, failure, 200, caplog)
+
+
+def test_camera_outage_logs_one_error_then_the_recovery(monkeypatch, caplog):
+    sensor = make_sensor()
+    snapshot = sensor.async_get_camera_snapshot
+    _rig(monkeypatch, sensor, [])
+    monkeypatch.setattr(sensor, "async_get_camera_snapshot", snapshot)
+    sensor.hass.states = _hass_with_camera_state("idle").states
+    answers = []
+
+    async def get_image(_hass, _entity_id):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return SimpleNamespace(content=answer)
+
+    monkeypatch.setattr(sensor_mod, "async_get_image", get_image)
+    failure = HomeAssistantError("Unable to get image")
+    _check_outage_log(sensor, answers, failure, _jpeg((80, 80, 80)), caplog)
+
+
+def test_undecodable_images_log_one_error_then_the_recovery(monkeypatch, caplog):
+    sensor = make_sensor()
+    answers = []
+    _rig(monkeypatch, sensor, answers)
+    _check_outage_log(sensor, answers, b"not an image", _jpeg((80, 80, 80)), caplog)
+
+
+def _check_outage_log(sensor, answers, failure, good, caplog):
+    """Good, three failures, two good, one failure: two outages, one recovery."""
+    caplog.set_level(logging.INFO)
+    caplog.clear()
+    answers[:] = [good, failure, failure, failure, good, good, failure]
+    readings = []
+    while answers:
+        asyncio.run(sensor.async_update())
+        readings.append(sensor.lux is not None)
+    assert readings == [True, False, False, False, True, True, False]
+    levels = [r.levelno for r in caplog.records if r.name == sensor_mod.__name__]
+    assert levels == [logging.ERROR, logging.INFO, logging.ERROR]
+    # A bare timeout has no text of its own; the line must still say what failed.
+    assert not caplog.records[0].getMessage().rstrip().endswith(":")
 
 
 # --- setup ----------------------------------------------------------------

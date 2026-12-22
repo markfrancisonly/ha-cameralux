@@ -174,6 +174,7 @@ class CameraLuxSensor(SensorEntity):
         self.effective_roi: dict[str, int] | None = None
         self.ir_active: bool = False  # IR profile enabled AND chroma below threshold
         self.is_updating = False
+        self._failing = False  # an outage has been logged and has not cleared
 
         self.camera_entity_id = config.get(CONF_ENTITY_ID) or None
         self.image_url = (
@@ -404,6 +405,11 @@ class CameraLuxSensor(SensorEntity):
         else:
             await start_polling()
 
+    def _log_failure(self, message: str, *args: Any) -> None:
+        """Log an outage as an error once; repeats are debug until it clears."""
+        _LOGGER.log(logging.DEBUG if self._failing else logging.ERROR, message, *args)
+        self._failing = True
+
     async def async_update(self, _: datetime | None = None) -> None:
         """Fetch an image, measure it (in the executor), and update lux."""
         if self.hass.state is not CoreState.running:
@@ -473,6 +479,9 @@ class CameraLuxSensor(SensorEntity):
                 self.color_trim_fraction,
                 ir_statistic,
             )
+            if self._failing:
+                self._failing = False
+                _LOGGER.info("'%s' is receiving images again", self._attr_name)
 
             if self.ir_active and self.ir_algorithm == IR_ALGORITHM_UNAVAILABLE:
                 # Honesty valve: in night mode the camera measures its own
@@ -546,7 +555,7 @@ class CameraLuxSensor(SensorEntity):
             if was_available:
                 _LOGGER.debug("'%s' became unavailable: update failed", self._attr_name)
             self.lux = None
-            _LOGGER.error("Error updating CameraLux '%s': %s", self._attr_name, e)
+            self._log_failure("Error updating CameraLux '%s': %s", self._attr_name, e)
         finally:
             self.is_updating = False
             self.async_write_ha_state()
@@ -609,7 +618,7 @@ class CameraLuxSensor(SensorEntity):
         try:
             snapshot = await async_get_image(self.hass, entity_id)
         except HomeAssistantError as e:
-            _LOGGER.error("Error retrieving image from camera %s: %s", entity_id, e)
+            self._log_failure("Error retrieving image from camera %s: %s", entity_id, e)
             return None
         return snapshot.content or None
 
@@ -621,7 +630,7 @@ class CameraLuxSensor(SensorEntity):
                 url, timeout=aiohttp.ClientTimeout(total=15)
             ) as response:
                 if response.status != 200:
-                    _LOGGER.error(
+                    self._log_failure(
                         "Failed to fetch %s image from URL '%s': HTTP %d",
                         self._attr_name,
                         _redact_url(url),
@@ -630,10 +639,10 @@ class CameraLuxSensor(SensorEntity):
                     return None
                 return await response.read()
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            _LOGGER.error(
+            self._log_failure(
                 "Error fetching %s image from URL '%s': %s",
                 self._attr_name,
                 _redact_url(url),
-                e,
+                str(e) or type(e).__name__,
             )
             return None
