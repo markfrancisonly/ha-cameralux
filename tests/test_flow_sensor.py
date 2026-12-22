@@ -7,6 +7,9 @@ requirements-test.txt installs HA so CI actually runs these.
 from __future__ import annotations
 
 import asyncio
+import json
+import re
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -14,9 +17,11 @@ import pytest
 
 pytest.importorskip("homeassistant", reason="config_flow/sensor import Home Assistant")
 
+from custom_components.cameralux import sensor as sensor_mod  # noqa: E402
 from custom_components.cameralux.config_flow import (  # noqa: E402
     STEP_SCHEMA,
     CameraLuxConfigFlow,
+    CameraLuxOptionsFlow,
     _parse_step,
     _suggested_from,
 )
@@ -107,6 +112,27 @@ def test_contradictory_bounds_are_rejected():
         ]
         == "invalid_input"
     )
+
+
+def test_form_text_has_no_urls_and_every_placeholder_is_supplied():
+    """hassfest rejects URLs in translations; links arrive as placeholders."""
+    text = json.loads(
+        (Path(sensor_mod.__file__).parent / "translations" / "en.json").read_text()
+    )
+    options = CameraLuxOptionsFlow()
+    options.hass = SimpleNamespace(
+        config_entries=SimpleNamespace(
+            async_get_known_entry=lambda _id: SimpleNamespace(data=BASE, options={})
+        )
+    )
+    options.handler = "entry"
+    for flow, step, strings in (
+        (CameraLuxConfigFlow().async_step_user(), "user", text["config"]),
+        (options.async_step_init(), "init", text["options"]),
+    ):
+        assert "://" not in json.dumps(strings)
+        needed = set(re.findall(r"{(\w+)}", strings["step"][step]["description"]))
+        assert needed == set(asyncio.run(flow)["description_placeholders"])
 
 
 # --- algorithm selection ---------------------------------------------------

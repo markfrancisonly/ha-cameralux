@@ -57,6 +57,13 @@ from .helpers import build_unique_id, float_if_value, int_if_value
 _LOGGER = logging.getLogger(__name__)
 UI_ROI_ENABLED = "roi_enabled"  # UI-only toggle name
 
+# Translations may not contain URLs, so the forms' documentation link is passed in.
+DESCRIPTION_PLACEHOLDERS = {
+    "roi_docs_url": (
+        "https://github.com/markfrancisonly/ha-cameralux#region-of-interest-roi"
+    )
+}
+
 _NUM = selector.selector(
     {"number": {"min": MIN_LUX_BOUND, "mode": "box", "step": "any"}}
 )
@@ -376,7 +383,12 @@ class CameraLuxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         schema = vol.Schema({vol.Required("name"): str, **STEP_SCHEMA.schema})
         if user_input is not None:
             schema = self.add_suggested_values_to_schema(schema, user_input)
-        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+        return self.async_show_form(
+            step_id="user",
+            data_schema=schema,
+            errors=errors,
+            description_placeholders=DESCRIPTION_PLACEHOLDERS,
+        )
 
     @staticmethod
     @callback
@@ -401,4 +413,9 @@ class CameraLuxOptionsFlow(config_entries.OptionsFlow):
             )
 
         schema = self.add_suggested_values_to_schema(STEP_SCHEMA, suggested)
-        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=schema,
+            errors=errors,
+            description_placeholders=DESCRIPTION_PLACEHOLDERS,
+        )
