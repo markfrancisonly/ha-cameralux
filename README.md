@@ -4,48 +4,71 @@
 
 # Camera Lux
 
-**Camera Lux** is a custom Home Assistant integration that utilizes a camera feed or direct image URL to estimate ambient light levels (lux) in your environment. By analyzing images from your cameras, `cameralux` provides virtual lux readings that can be used to automate lighting, monitor lighting conditions, and enhance your smart home setup.
-
-
+**Camera Lux** is a Home Assistant integration that estimates light levels in lux from camera
+snapshots. By default it checks every 30 seconds. You can use the reading to turn lights on as a room
+gets dark, for example.
 
 <img width="600"  alt="image" src="https://github.com/user-attachments/assets/5832f3c8-ce1b-46d8-b71a-c6e8137ada0b" />
 
+- Works with a Home Assistant camera that provides snapshots, or with the address of a still image.
+- Needs little tuning: choose an algorithm by camera type and set one calibration value.
+- Measures the whole picture, or only the part you choose.
+- Recognizes infrared night pictures, which show the camera's own light and not the room's.
+- Can go unavailable when a reading is outside the range you trust, or when the picture is frozen.
 
-## Features
+## Installation
 
-- **Real-Time Lux Monitoring:** Continuously estimate ambient light levels using your existing cameras.
-- **Configurable Update Intervals:** Customize how frequently each sensor updates its lux readings.
-- **Region of Interest (ROI):** Focus on specific areas within the camera's field of view for more accurate measurements.
-- **Named Algorithms:** Pick how brightness becomes lux by camera type — no power-law tuning required.
-- **Full-Scale Lux:** One calibration knob that raises or lowers all readings.
-- **IR Detection:** A camera in IR mode measures its own illuminator, not ambient light — enable detection (per-camera chroma threshold + per-pixel gray verification) and declare what to report when an IR frame is seen: a measurement with a chosen curve, a fixed lux, or unavailable.
-- **Unavailable Lux Thresholds:** Optionally mark the sensor unavailable when lux falls below or rises above configured thresholds — go offline rather than publish a reading outside the trustworthy envelope.
-- **Frozen-Feed Detection (opt-in):** When enabled, each cycle fetches the frame twice, a moment apart, and compares bytes. A live camera never produces identical bytes twice (sensor noise); only a stuck or substituted frame — an NVR's "camera offline" placeholder, a wedged stream — repeats exactly. Such frames are never measured: the sensor goes unavailable until real frames return, so downstream automations hold instead of reacting to a picture nobody took. Leave it off for sources that legitimately serve unchanged bytes between updates (infrequently refreshed snapshot URLs), where identical pairs are normal.
-- **Compatibility:** Works with any camera integrated into Home Assistant, supporting both camera entities and direct image URLs.
+### HACS (Recommended)
 
-## Configuration Options via UI
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=markfrancisonly&repository=ha-cameralux&category=integration)
 
-- **`entity_id`**: The camera entity from which to fetch images.
-- **`image_url`** _(optional)_: Complete `http://` or `https://` URL pointing to an image file (e.g., JPEG, PNG).
-- **`full_scale_lux`** _(optional)_: The lux reported for a pure white image. Because the measured luminance is normalized to `[0, 1]`, this is simultaneously the calibration knob and the sensor's maximum reading — published as the `max_lux` attribute. Defaults to 1000.
-- **`algorithm`** _(optional)_: How measured brightness becomes lux — see [Choosing an algorithm](#choosing-an-algorithm). Defaults to Human brightness.
-- **`update_interval`** _(optional)_: Seconds between updates, from 5 to 3600. Default is 30 seconds.
-- **`unavailable_below`** _(optional)_: If the calculated lux is below this value, the sensor is marked unavailable until it rises.
-- **`unavailable_above`** _(optional)_: If the calculated lux is above this value, the sensor is marked unavailable until it falls.
-- **`ir_enabled`** _(optional)_: Enable IR detection. Off by default — leave off for cameras with no IR mode (tablets, wall panels, fixed-exposure).
-- **`ir_chroma_threshold`** _(optional)_: Frames below this color level count as IR. Cameras flip to IR at different chroma levels, so tune per camera (IR/monochrome ≈ 0–4, color scenes 7+; default 6).
-- **`ir_algorithm`** _(optional)_: What to do when an IR frame is detected — see [IR mode](#ir-mode). Defaults to Fixed brightness.
-- **`ir_fixed_lux`** _(optional)_: The lux reported by Fixed brightness. Defaults to 0.
-- **`frozen_detection`** _(optional)_: Fetch each frame twice and go unavailable when both are identical, because the feed is stuck. Off by default — leave off for image sources that don't change between updates.
-- **`roi_enabled`** _(optional)_: Enables a rectangular region for focused brightness assessment. See [Region of interest (ROI)](#region-of-interest-roi) for a diagram and example.
-  - **`x`**: Distance from the image's left edge, in pixels.
-  - **`y`**: Distance from the image's top edge, in pixels.
-  - **`width`**: Width of the ROI, in pixels.
-  - **`height`**: Height of the ROI, in pixels.
+Or manually add the custom repository:
 
-**Note:** Each sensor must have either `entity_id` or `image_url` configured, but not both.
+<details>
+<summary>Step-by-step HACS installation</summary>
 
-**Debug logging** shows every failed update with the full error and its source: the camera entity, or the complete image URL. The URL or the error can include a camera password, so check a debug log before you share it. The normal log never shows the complete URL.
+1. Open **HACS** in your Home Assistant dashboard
+2. Click the **⋮** menu (top right) → **Custom repositories**
+3. Add this URL and set the category to **Integration**, then click **Add**:
+   ```
+   https://github.com/markfrancisonly/ha-cameralux
+   ```
+4. The repository now appears in the custom repositories list. Close the dialog.
+5. Back in HACS, search for **Camera Lux** and open the result
+6. Click **Download** (or **Install**) and confirm
+7. **Restart Home Assistant**
+
+</details>
+
+### Manual Installation
+
+1. Download `cameralux.zip` from the [latest release](https://github.com/markfrancisonly/ha-cameralux/releases)
+2. Extract it into `custom_components/cameralux/` inside your HA config directory
+3. Restart Home Assistant
+
+### Add a sensor
+
+After restarting, go to **Settings → Devices & services → Add integration → Camera Lux**. Name the
+sensor, choose a **Source**, fill in the matching field and save. Repeat this for each sensor.
+
+## Settings
+
+- **Source**: **Camera entity** for a Home Assistant camera that provides snapshots, or **Image URL**
+  for a complete `http://` or `https://` address of a still image. Only the selected one is used.
+- **Algorithm**: how brightness becomes lux. See [Choosing an algorithm](#choosing-an-algorithm).
+  Default: Human brightness.
+- **Full-scale lux**: the reading for a pure white image. Raise it to increase all measured readings,
+  lower it to decrease them. Default: 1000.
+- **Update interval**: seconds between updates, from 5 to 3600. Default: 30.
+- **Unavailable below lux** and **Unavailable above lux**: the range you trust. Outside it the sensor is
+  unavailable; a reading exactly on a limit is valid. Leave a field blank for no limit.
+- **Enable IR detection**, **IR chroma threshold**, **IR algorithm** and **IR fixed lux**: what to do with
+  infrared pictures. See [IR mode](#ir-mode). Default: off.
+- **Offline when the feed is frozen**: compares two snapshots taken one second apart. If they are
+  identical, the picture is stuck or a placeholder, and the sensor is unavailable until it changes.
+  Leave this off if your camera caches snapshots or updates them slowly. Default: off.
+- **Region of Interest (ROI)**: measures only a part of the picture. See
+  [Region of interest](#region-of-interest-roi). Default: off.
 
 ## Region of interest (ROI)
 
@@ -82,99 +105,62 @@ full frame.
 
 ## IR mode
 
-When a camera switches to infrared mode, it stops measuring ambient light:
-the image shows the camera's **own IR illuminator** reflecting off the scene,
-shaped by surface distances and auto-gain. Enable IR detection and the IR
-algorithm is the policy applied **after** a frame is detected as IR:
+At night, many cameras switch to infrared (IR) and light the scene themselves. The picture then shows
+the camera's own light, not the light in the room. Select **Enable IR detection** and choose an
+**IR algorithm** for those pictures:
 
-- **Fixed brightness** _(default)_ — report `ir_fixed_lux` (default 0). A
-  declared policy value, not a measurement, so the unavailable thresholds
-  don't judge it.
-- **Human brightness / Human brightness, highlight-resistant / Linear** —
-  measure the IR frame with that curve (sharing the one `full_scale_lux`),
-  with the normal unavailable thresholds in force. For cameras whose IR
-  image is still meaningful.
-- **Unavailable** — take the sensor offline rather than report a number
-  nobody measured.
+- **Fixed brightness** _(default)_: report **IR fixed lux**, 0 unless you change it. The unavailable
+  limits and full-scale lux don't apply to this value.
+- **Human brightness**, **Human brightness, highlight-resistant** or **Linear**: measure the picture
+  like any other. For cameras whose IR picture still says something about the room.
+- **Unavailable**: no reading while the camera is in IR mode.
 
-A frame counts as IR only when its chroma falls below the per-camera
-threshold **and** nearly every pixel is individually gray (a true monochrome
-frame) — dark or muted color scenes do not trip it. The live `chroma`
-attribute shows what the detector sees; `ir_detected` shows the verdict each
-cycle.
+Leave detection off for cameras without an IR mode, such as tablets and wall panels.
+
+A snapshot counts as IR when its color level, `chroma`, is below **IR chroma threshold** (default 6)
+and at least 85% of its pixels are nearly gray. IR pictures usually have a `chroma` of 0 to 4, color
+pictures 7 or more. Compare the `chroma` and `ir_detected` attributes by day and at night before you
+change the threshold.
 
 ## Choosing an algorithm
 
-Pick by camera type — you don't need to understand the math:
+- **Human brightness** _(default)_: for cameras **with an infrared night mode**, which is most security
+  cameras. Readings follow how bright the scene looks. Turn on IR detection with it.
+- **Human brightness, highlight-resistant**: the same, but the brightest 5% or so of the pixels are
+  ignored. Choose this when sun patches, windows or a lamp in the picture make readings jump.
+- **Linear**: for cameras with a **fixed exposure or no infrared mode**, such as tablets, wall panels and
+  "color night vision" cameras. It gives lower readings in dim scenes than Human brightness. Leave IR
+  detection off.
 
-- **Human brightness** _(default)_ — for regular cameras **with infrared night
-  mode** (most security cameras). Readings track how bright the scene *looks*.
-  Pair it with IR detection and the default Fixed policy: monochrome IR
-  frames report the fixed value, so this algorithm only ever handles daylight
-  and lit scenes, where it performs best.
-- **Human brightness, highlight-resistant** — same response, but the brightest
-  ~5% of pixels are ignored. Choose this when direct sun patches, windows, or a
-  lamp in frame make readings jump while the room's overall light hasn't
-  changed.
-- **Linear** — for **fixed-exposure or no-IR cameras**: tablets, wall panels,
-  and starlight/"color night vision" cameras that never switch to monochrome.
-  These cameras see true darkness on the normal path, and linear is the only
-  response that keeps dark readings honest (a dark room reads a few lux;
-  compressive curves would report 40–140 lx). Leave IR detection off.
-
-**Algorithms set the shape; full-scale sets the size.** No algorithm ever
-changes your scale knob: `full_scale_lux` raises or lowers all measured
-readings. Calibrate against a reference light level
-(`new = current × target_lux / reported_lux`).
+To calibrate, compare a reading above 0 with a light meter or another sensor and change **Full-scale
+lux** in proportion. If Camera Lux shows 50 and the reference shows 100, double it.
 
 ## State Attributes
 
-Listed in the order they appear on the entity:
+- **`chroma`**: how far the picture is from gray, used to detect IR.
+- **`ir_detected`**: `true` when the picture counts as IR. Present when IR detection is on.
+- **`avg_luminance`**: average brightness of the measured area, from 0 to 1.
+- **`effective_roi`**: the area actually measured, in pixels of the original snapshot. Present when ROI
+  is on, after the first successful update.
+- **`perceived_luminance`**: `avg_luminance` after the algorithm. Multiplied by full-scale lux it gives the
+  reading. `null` while an IR picture is reported as a fixed value or as unavailable.
+- **`algorithm`**: the algorithm used for this reading: `human_brightness`, `human_brightness_hr`
+  (highlight-resistant), `linear`, or on an IR picture also `fixed` or `unavailable`. Sensors from 1.x
+  show their old calculation.
+- **`perception_exponent`**: the exponent the algorithm applies.
+- **`max_lux`**: the reading for a pure white image.
+- **`unavailable_above_lux`** / **`unavailable_below_lux`**: your limits, when set.
 
-- **`chroma`**: Mean chroma deviation from neutral, used for IR detection.
-- **`ir_detected`**: **Key attribute.** Present when IR detection is enabled; `true` when the frame reads as IR/monochrome, so the IR policy is in force.
-- **`avg_luminance`**: Mean linear-light luminance of the sampled region, in `[0, 1]`.
-- **`effective_roi`**: Present when ROI is enabled after the first successful frame. The actual source-image rectangle measured after defaults and boundary clamping; reports the full frame if an invalid ROI falls back to it.
-- **`perceived_luminance`**: The perception transform of `avg_luminance`. Multiplied by `full_scale_lux` this gives the state. `null` while a fixed IR value or unavailable policy is in force.
-- **`algorithm`**: The policy in force this cycle — the color curve (`human_brightness`, `human_brightness_hr`, `linear`) or, on an IR frame, the IR selection (a curve name, `fixed`, `unavailable`). Migrated 1.x entries report their compatibility curve until a current algorithm is selected in Options.
-- **`perception_exponent`**: The exponent that policy applies (absent under the legacy log curve).
-- **`max_lux`**: The reading a pure white image would produce.
-- **`unavailable_above_lux`** / **`unavailable_below_lux`**: The configured thresholds. Shown only when set; never applied to a fixed IR value.
+## Errors and logging
 
-## Breaking Changes: Upgrading from 1.x
+Camera Lux logs one error when a camera stops providing pictures, and an info message when they
+return. To see every failed attempt, set the logger `custom_components.cameralux` to `debug`.
 
-Existing 1.x entries retain their previous response curve automatically, so an
-upgrade does not force an immediate recalibration. However, the legacy compatibility 
-curve is *not* offered for new configuration or reinstallation. Open the entry's Options, 
-choose one of the current algorithms, and save when you are ready to move to the current model.
+**Check a debug log before you share it.** It can contain the complete image URL, including a camera
+password. The normal log never shows the complete URL.
 
+## Upgrading from 1.x
 
-## Installation
-
-### HACS (Recommended)
-
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=markfrancisonly&repository=ha-cameralux&category=integration)
-
-Or manually add the custom repository:
-
-<details>
-<summary>Step-by-step HACS installation</summary>
-
-1. Open **HACS** in your Home Assistant dashboard
-2. Click the **⋮** menu (top right) → **Custom repositories**
-3. Add this URL and set the category to **Integration**, then click **Add**:
-   ```
-   https://github.com/markfrancisonly/ha-cameralux
-   ```
-4. The repository now appears in the custom repositories list. Close the dialog.
-5. Back in HACS, search for **Camera Lux** and open the result
-6. Click **Download** (or **Install**) and confirm
-7. **Restart Home Assistant**
-
-</details>
-
-### Manual Installation
-
-1. Download `cameralux.zip` from the [latest release](https://github.com/markfrancisonly/ha-cameralux/releases)
-2. Extract it into `custom_components/cameralux/` inside your HA config directory
-3. Restart Home Assistant
+A sensor from 1.x keeps its old brightness calculation until you save its **Options**. Saving applies the
+algorithms shown in the form, even if you only change the update interval, and the old calculation
+can't be selected again. Check your calibration afterwards.
