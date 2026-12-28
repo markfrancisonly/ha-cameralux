@@ -16,37 +16,40 @@ gets dark, for example.
 - Recognizes infrared night pictures, which show the camera's own light and not the room's.
 - Can go unavailable when a reading is outside the range you trust, or when the picture is frozen.
 
+<!-- ha-marketplace:exclude-start -->
+
 ## Installation
 
-### HACS (Recommended)
+### Home Assistant Marketplace
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=markfrancisonly&repository=ha-cameralux&category=integration)
+[![Open Camera Lux in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=markfrancisonly&repository=ha-cameralux&category=integration)
 
-Or manually add the custom repository:
+1. Open the button above as a Home Assistant administrator. The Marketplace
+   button requires Home Assistant 2026.11 or later.
+2. Connect GitHub if prompted, then add **markfrancisonly/ha-cameralux** as a
+   custom **Integration** repository and select **Install**.
+3. Restart Home Assistant if prompted, then [add a sensor](#add-a-sensor).
+
+You can also use **Settings → Marketplace → Add from link** and paste
+`https://github.com/markfrancisonly/ha-cameralux`.
 
 <details>
-<summary>Step-by-step HACS installation</summary>
+<summary>HACS or manual installation</summary>
 
-1. Open **HACS** in your Home Assistant dashboard
-2. Click the **⋮** menu (top right) → **Custom repositories**
-3. Add this URL and set the category to **Integration**, then click **Add**:
-   ```
-   https://github.com/markfrancisonly/ha-cameralux
-   ```
-4. The repository now appears in the custom repositories list. Close the dialog.
-5. Back in HACS, search for **Camera Lux** and open the result
-6. Click **Download** (or **Install**) and confirm
-7. **Restart Home Assistant**
+- **HACS** (Home Assistant before 2026.11) — Open **Custom repositories**, add
+  `https://github.com/markfrancisonly/ha-cameralux` as an **Integration**,
+  then download **Camera Lux**.
+- **Manual** — Download `cameralux.zip` from the
+  [latest release](https://github.com/markfrancisonly/ha-cameralux/releases/latest) and
+  extract it into `config/custom_components/cameralux/`.
+
+Restart Home Assistant, then continue with setup.
 
 </details>
 
-### Manual Installation
+<!-- ha-marketplace:exclude-end -->
 
-1. Download `cameralux.zip` from the [latest release](https://github.com/markfrancisonly/ha-cameralux/releases)
-2. Extract it into `custom_components/cameralux/` inside your HA config directory
-3. Restart Home Assistant
-
-### Add a sensor
+## Add a sensor
 
 After restarting, go to **Settings → Devices & services → Add integration → Camera Lux**. Name the
 sensor, choose a **Source**, fill in the matching field and save. Repeat this for each sensor.
